@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+  <meta name="theme-color" content="#0A0A0A"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Jackedlete"/>
+  <title>Jackedlete</title>
+  <style>body{margin:0;background:#0A0A0A;}</style>
+  <!-- React + Babel from CDN — no build step needed -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ─── Rest Time Config ─────────────────────────────────────────────────────────
+const REST_CONFIG = {
+  "A SERIES":          { upper: 120, lower: 150, label_u: "2:00 REST", label_l: "2:30 REST", cardiac: "Heavy compound — full HR recovery before next set" },
+  "B1/B2 SERIES":      { upper: 90,  lower: 90,  label_u: "1:30 REST", label_l: "1:30 REST", cardiac: "Superset — 90 sec minimum, monitor HR before proceeding" },
+  "C1/C2 SERIES":      { upper: 60,  lower: 60,  label_u: "1:00 REST", label_l: "1:00 REST", cardiac: "Pump finisher — lighter load, shorter rest is appropriate" },
+  "MOVEMENT PREP":     { upper: 45,  lower: 45,  label_u: "0:45 REST", label_l: "0:45 REST", cardiac: "Mobility work — brief recovery only" },
+  "ZONE 2 CARDIO":     { upper: 0,   lower: 0,   label_u: "",          label_l: "",           cardiac: "" },
+  "OPTIONAL FINISHER": { upper: 60,  lower: 60,  label_u: "1:00 REST", label_l: "1:00 REST", cardiac: "Loaded carry — moderate cardiac demand" },
+};
+const LOWER_DAYS = ["PUSH A", "PUSH B"];
+function getRestInfo(seriesName, dayLabel) {
+  const cfg = REST_CONFIG[seriesName] || { upper: 90, lower: 90, label_u: "1:30 REST", label_l: "1:30 REST", cardiac: "" };
+  const isLower = LOWER_DAYS.includes(dayLabel) && seriesName === "A SERIES";
+  return { secs: isLower ? cfg.lower : cfg.upper, label: isLower ? cfg.label_l : cfg.label_u, cardiac: cfg.cardiac };
+}
+
+// ─── Program Data ─────────────────────────────────────────────────────────────
+const PROGRAM = [
+  {
+    id:"day1",day:"01",label:"PUSH A",sub:"Chest · Quad · Tricep",color:"#C9A84C",
+    series:[
+      {id:"d1a",name:"A SERIES",type:"straight",exercises:[
+        {id:"d1a1",name:"Hack Squat — Medium Stance",sets:6,repsScheme:["8","6","8","6","6","8"],tempo:"2/0/X/0",cue:"Feet low/narrow. Quad stretch at bottom. Monitor HR."},
+      ]},
+      {id:"d1b",name:"B1/B2 SERIES",type:"superset",exercises:[
+        {id:"d1b1",name:"Front Foot Elevated DB Split Squat",sets:4,repsScheme:["6","10","10","10"],tempo:"3/1/X/0",cue:"1-sec pause in hole. Upright torso."},
+        {id:"d1b2",name:"Single Leg Lying Leg Curl",sets:4,repsScheme:["6","7","7","7"],tempo:"4/1/X/1",cue:"4-sec eccentric. Squeeze 1 sec at top."},
+      ]},
+      {id:"d1c",name:"C1/C2 SERIES",type:"superset",exercises:[
+        {id:"d1c1",name:"Incline DB Press",sets:3,repsScheme:["10","10","10"],tempo:"3/0/X/0",cue:"Drive elbows together at top. 30–45° incline."},
+        {id:"d1c2",name:"Cable Tricep Pushdown — Rope",sets:3,repsScheme:["12","12","12"],tempo:"2/0/1/1",cue:"Split rope at bottom. Squeeze 1 sec."},
+      ]},
+    ],
+  },
+  {
+    id:"day2",day:"02",label:"PULL A",sub:"Back · Hamstring · Bicep",color:"#5B9BD5",
+    series:[
+      {id:"d2a",name:"A SERIES",type:"straight",exercises:[
+        {id:"d2a1",name:"Single Arm Supinated Lat Pulldown",sets:6,repsScheme:["8","6","8","6","6","8"],tempo:"2/0/X/0",cue:"Full stretch at top. Supination = lat-bicep tie-in."},
+      ]},
+      {id:"d2b",name:"B1/B2 SERIES",type:"superset",exercises:[
+        {id:"d2b1",name:"Neutral Chest Supported T-Bar Row",sets:4,repsScheme:["6","10","10","10"],tempo:"3/1/X/0",cue:"1-sec pause at full stretch. Drive elbows back hard."},
+        {id:"d2b2",name:"Single Arm Standing DB Lateral Raise",sets:4,repsScheme:["6","15","15","15"],tempo:"2/0/1/0",cue:"Lead with elbow. 1-sec hold at peak. Zero swing."},
+      ]},
+      {id:"d2c",name:"C1/C2 SERIES",type:"superset",exercises:[
+        {id:"d2c1",name:"Bent Over Supported Supinated DB Curl",sets:4,repsScheme:["6","15","15","15"],tempo:"2/0/1/1",cue:"No momentum. 1-sec squeeze + hold at bottom."},
+        {id:"d2c2",name:"Low Pulley Sideways D-Handle Cable Curl",sets:4,repsScheme:["6","10","10","10"],tempo:"3/0/1/0",cue:"Stand sideways to cable. Long head peak."},
+      ]},
+    ],
+  },
+  {
+    id:"day3",day:"03",label:"ATHLETIC",sub:"Remedial Movement · Zone 2",color:"#58A45C",
+    series:[
+      {id:"d3a",name:"MOVEMENT PREP",type:"straight",exercises:[
+        {id:"d3a1",name:"Hip 90/90 Stretch",sets:3,repsScheme:["60s","60s","60s"],tempo:"—",cue:"Each side. Hip internal/external rotation."},
+        {id:"d3a2",name:"Thoracic Rotation (Quadruped)",sets:3,repsScheme:["10","10","10"],tempo:"—",cue:"Each side. Open toward ceiling."},
+        {id:"d3a3",name:"Single Leg Balance Reach",sets:3,repsScheme:["10","10","10"],tempo:"—",cue:"Each leg. Reach opposite hand to floor."},
+        {id:"d3a4",name:"Lateral Band Walk",sets:3,repsScheme:["15","15","15"],tempo:"—",cue:"Each direction. Glute medius activation."},
+        {id:"d3a5",name:"Dead Hang",sets:3,repsScheme:["25s","25s","25s"],tempo:"—",cue:"Shoulder decompression. Passive hang."},
+      ]},
+      {id:"d3b",name:"ZONE 2 CARDIO",type:"straight",exercises:[
+        {id:"d3b1",name:"Stationary Bike / Easy Walk",sets:1,repsScheme:["35–40 min"],tempo:"—",cue:"HR 100–120 BPM. Full conversational pace."},
+      ]},
+      {id:"d3c",name:"OPTIONAL FINISHER",type:"straight",exercises:[
+        {id:"d3c1",name:"Farmer's Carry",sets:3,repsScheme:["40m","40m","40m"],tempo:"—",cue:"Moderate DBs. Grip, core, gait mechanics."},
+      ]},
+    ],
+  },
+  {
+    id:"day4",day:"04",label:"PUSH B",sub:"Shoulder · Quad Variation · Tricep",color:"#C9A84C",
+    series:[
+      {id:"d4a",name:"A SERIES",type:"straight",exercises:[
+        {id:"d4a1",name:"Seated DB Shoulder Press",sets:6,repsScheme:["8","6","8","6","6","8"],tempo:"2/0/X/0",cue:"Seated = lower HR. Don't lock out — keep delt tension."},
+      ]},
+      {id:"d4b",name:"B1/B2 SERIES",type:"superset",exercises:[
+        {id:"d4b1",name:"Cable Lateral Raise",sets:4,repsScheme:["6","15","15","15"],tempo:"2/0/1/0",cue:"Lean from cable. 1-sec hold at peak."},
+        {id:"d4b2",name:"Rope Face Pull",sets:4,repsScheme:["6","15","15","15"],tempo:"2/0/1/1",cue:"Elbows high. Pull to ears. 1-sec squeeze."},
+      ]},
+      {id:"d4c",name:"C1/C2 SERIES",type:"superset",exercises:[
+        {id:"d4c1",name:"Goblet Squat",sets:3,repsScheme:["10","12","12"],tempo:"3/1/X/0",cue:"1-sec pause in hole. Feel VMO load."},
+        {id:"d4c2",name:"Overhead Cable Tricep Extension",sets:3,repsScheme:["12","12","12"],tempo:"3/0/X/0",cue:"Face away. Feel long head stretch. 3-sec eccentric."},
+      ]},
+    ],
+  },
+  {
+    id:"day5",day:"05",label:"PULL B",sub:"Back Width · Hip Hinge · Bicep",color:"#5B9BD5",
+    series:[
+      {id:"d5a",name:"A SERIES",type:"straight",exercises:[
+        {id:"d5a1",name:"Lat Pulldown — Wide Grip Overhand",sets:6,repsScheme:["8","6","8","6","6","8"],tempo:"2/0/X/0",cue:"Full stretch at top. Drive elbows down and back."},
+      ]},
+      {id:"d5b",name:"B1/B2 SERIES",type:"superset",exercises:[
+        {id:"d5b1",name:"Romanian Deadlift — Dumbbell",sets:4,repsScheme:["6","10","10","10"],tempo:"3/1/X/0",cue:"1-sec pause at max hamstring stretch. Push hips back."},
+        {id:"d5b2",name:"Seated Calf Raise",sets:4,repsScheme:["6","15","15","15"],tempo:"2/2/X/1",cue:"2-sec pause at bottom stretch. Explosive drive."},
+      ]},
+      {id:"d5c",name:"C1/C2 SERIES",type:"superset",exercises:[
+        {id:"d5c1",name:"Incline DB Curl",sets:4,repsScheme:["6","12","12","12"],tempo:"3/0/1/1",cue:"45–60° incline. Long head stretch. No swing."},
+        {id:"d5c2",name:"EZ Bar Skull Crusher",sets:4,repsScheme:["6","12","12","12"],tempo:"3/0/X/0",cue:"Drop bench to flat. Same bar. Lower to forehead slowly."},
+      ]},
+    ],
+  },
+];
+
+// ─── Audio ────────────────────────────────────────────────────────────────────
+function useBeep() {
+  const ctx = useRef(null);
+  const getCtx = () => {
+    if (!ctx.current) try { ctx.current = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    return ctx.current;
+  };
+  const beep = useCallback((freq=880,dur=0.12,vol=0.4) => {
+    try {
+      const c=getCtx(); if(!c) return;
+      const o=c.createOscillator(),g=c.createGain();
+      o.connect(g); g.connect(c.destination);
+      o.frequency.value=freq; o.type="sine";
+      g.gain.setValueAtTime(vol,c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+dur);
+      o.start(c.currentTime); o.stop(c.currentTime+dur);
+    } catch {}
+  },[]);
+  const doneChime = useCallback(()=>{
+    beep(660,0.1,0.3);
+    setTimeout(()=>beep(880,0.1,0.35),140);
+    setTimeout(()=>beep(1100,0.2,0.5),280);
+  },[beep]);
+  return {beep,doneChime};
+}
+
+// ─── Storage ──────────────────────────────────────────────────────────────────
+const LS_KEY = "jackedlete_v1";
+function loadLogs() { try { const r=localStorage.getItem(LS_KEY); return r?JSON.parse(r):{}; } catch { return {}; } }
+function saveLogs(l) { try { localStorage.setItem(LS_KEY,JSON.stringify(l)); } catch {} }
+function getWeekKey() {
+  const d=new Date(),j=new Date(d.getFullYear(),0,1);
+  return `${d.getFullYear()}-W${Math.ceil(((d-j)/86400000+j.getDay()+1)/7)}`;
+}
+function fmtDate() { return new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}); }
+function fmtTime(s) { return `${Math.floor(s/60)}:${(s%60).toString().padStart(2,"0")}`; }
+
+// ─── App ──────────────────────────────────────────────────────────────────────
+function App() {
+  const [activeDay,setActiveDay]=useState(0);
+  const [logs,setLogs]=useState(loadLogs);
+  const [weekKey]=useState(getWeekKey);
+  const [doneSets,setDoneSets]=useState({});
+  const [view,setView]=useState("workout");
+  const [toast,setToast]=useState(null);
+  const [timer,setTimer]=useState(null);
+  const tickRef=useRef(null);
+  const {beep,doneChime}=useBeep();
+
+  useEffect(()=>{saveLogs(logs);},[logs]);
+
+  useEffect(()=>{
+    if(!timer?.active||timer.remaining<=0) return;
+    tickRef.current=setTimeout(()=>{
+      const n=timer.remaining-1;
+      if([10,5,3,2,1].includes(n)) beep(n<=3?880:660,0.08,0.25);
+      if(n===0) doneChime();
+      setTimer(t=>t?{...t,remaining:n,active:n>0}:t);
+    },1000);
+    return ()=>clearTimeout(tickRef.current);
+  },[timer,beep,doneChime]);
+
+  const startTimer=useCallback((secs,label,cardiac,color)=>{
+    if(!secs) return;
+    clearTimeout(tickRef.current);
+    beep(440,0.08,0.25);
+    setTimer({total:secs,remaining:secs,label,cardiac,color,active:true});
+  },[beep]);
+
+  const dismissTimer=()=>{clearTimeout(tickRef.current);setTimer(null);};
+  const adjustTimer=d=>setTimer(t=>t?{...t,remaining:Math.max(0,t.remaining+d),total:Math.max(0,t.total+d)}:t);
+  const togglePause=()=>setTimer(t=>t?{...t,active:!t.active}:t);
+  const addMore=s=>setTimer(t=>t?{...t,remaining:t.remaining+s,total:t.total+s,active:true}:t);
+
+  const showToast=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2200);};
+  const logSet=(exId,si,w,r)=>{const k=`${weekKey}_${activeDay}_${exId}_${si}`;setLogs(p=>({...p,[k]:{weight:w,reps:r,date:fmtDate()}}));};
+  const getLog=(exId,si)=>logs[`${weekKey}_${activeDay}_${exId}_${si}`]||null;
+  const isDone=(exId,si)=>!!doneSets[`${activeDay}_${exId}_${si}`];
+  const toggleDone=(exId,si)=>setDoneSets(p=>({...p,[`${activeDay}_${exId}_${si}`]:!p[`${activeDay}_${exId}_${si}`]}));
+
+  const progress=(()=>{
+    let tot=0,dn=0;
+    PROGRAM[activeDay].series.forEach(s=>s.exercises.forEach(ex=>{
+      for(let i=0;i<ex.sets;i++){tot++;if(isDone(ex.id,i))dn++;}
+    }));
+    return tot?Math.round((dn/tot)*100):0;
+  })();
+
+  const currentDay=PROGRAM[activeDay];
+
+  return (
+    <div style={{minHeight:"100vh",background:"#0A0A0A",fontFamily:"'Barlow Condensed','Arial Narrow',sans-serif",color:"#E8E8E8",userSelect:"none"}}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600;700;800;900&family=Barlow:wght@300;400;500;600&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0;}
+        ::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:#111}::-webkit-scrollbar-thumb{background:#2A2A2A;border-radius:2px}
+        input[type=number]{-moz-appearance:textfield;background:#181818;border:1px solid #2C2C2C;color:#DDD;border-radius:6px;padding:5px 6px;font-family:'Barlow',sans-serif;font-size:13px;width:100%;outline:none;transition:border-color .15s;text-align:center}
+        input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
+        input[type=number]:focus{border-color:#C9A84C}
+        .hov{transition:all .12s;cursor:pointer}.hov:hover{filter:brightness(1.25);transform:scale(1.04)}
+        .row-hov:hover{background:rgba(255,255,255,0.015)}
+        @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes toast{from{opacity:0;transform:translateY(16px) scale(.95)}to{opacity:1;transform:translateY(0) scale(1)}}
+        @keyframes timerSlide{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes countPulse{0%,100%{opacity:1}50%{opacity:.4}}
+        .fb{animation:fadeUp .28s ease forwards}
+        .tw{animation:timerSlide .22s cubic-bezier(.34,1.4,.64,1) forwards}
+      `}</style>
+
+      {toast&&(
+        <div style={{position:"fixed",bottom:96,left:"50%",transform:"translateX(-50%)",background:toast.type==="ok"?"#182818":"#281818",border:`1px solid ${toast.type==="ok"?"#4A8A4A":"#8A3A3A"}`,color:toast.type==="ok"?"#7ED881":"#E87B6E",padding:"9px 18px",borderRadius:8,fontSize:12,fontFamily:"Barlow,sans-serif",fontWeight:600,zIndex:9999,animation:"toast .18s ease",boxShadow:"0 4px 20px rgba(0,0,0,.7)",whiteSpace:"nowrap"}}>{toast.msg}</div>
+      )}
+
+      {timer&&<RestTimer timer={timer} onDismiss={dismissTimer} onAdjust={adjustTimer} onPause={togglePause} onAdd={addMore}/>}
+
+      <div style={{background:"#0D0D0D",borderBottom:"2px solid #C9A84C",padding:"0 16px",position:"sticky",top:0,zIndex:200}}>
+        <div style={{maxWidth:680,margin:"0 auto",display:"flex",alignItems:"center",justifyContent:"space-between",height:54}}>
+          <div style={{display:"flex",alignItems:"baseline",gap:8}}>
+            <span style={{fontSize:25,fontWeight:900,color:"#C9A84C",letterSpacing:".12em"}}>JACKEDLETE</span>
+            <span style={{fontSize:10,color:"#444",fontWeight:600,letterSpacing:".15em"}}>CARDIAC · HYPERTROPHY</span>
+          </div>
+          <div style={{display:"flex",gap:6}}>
+            {["workout","history"].map(v=>(
+              <button key={v} onClick={()=>setView(v)} style={{background:view===v?"#C9A84C":"transparent",color:view===v?"#000":"#777",border:`1px solid ${view===v?"#C9A84C":"#2A2A2A"}`,borderRadius:6,padding:"5px 11px",fontSize:10,fontWeight:700,letterSpacing:".1em",cursor:"pointer",textTransform:"uppercase",transition:"all .12s"}}>{v}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {view==="workout"
+        ?<WorkoutView program={PROGRAM} activeDay={activeDay} setActiveDay={setActiveDay} currentDay={currentDay} progress={progress} logSet={logSet} getLog={getLog} isDone={isDone} toggleDone={toggleDone} showToast={showToast} startTimer={startTimer}/>
+        :<HistoryView logs={logs} weekKey={weekKey}/>
+      }
+    </div>
+  );
+}
+
+// ─── Rest Timer ───────────────────────────────────────────────────────────────
+function RestTimer({timer,onDismiss,onAdjust,onPause,onAdd}) {
+  const pct=timer.total>0?timer.remaining/timer.total:0;
+  const done=timer.remaining===0;
+  const low=!done&&timer.remaining<=10;
+  const arc=done?"#58A45C":low?"#E87B6E":(timer.color||"#C9A84C");
+  const R=58,C=2*Math.PI*R;
+  return (
+    <div className="tw" style={{position:"fixed",bottom:0,left:0,right:0,zIndex:300,background:done?"#0C1A0C":"#0D0D0D",borderTop:`2px solid ${arc}`,boxShadow:"0 -6px 32px rgba(0,0,0,.85)",padding:"16px 16px 32px",transition:"background .5s"}}>
+      <div style={{maxWidth:560,margin:"0 auto"}}>
+        <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:12}}>
+          <div>
+            <div style={{fontSize:9,color:"#555",fontWeight:700,letterSpacing:".18em",marginBottom:2}}>REST TIMER</div>
+            <div style={{fontSize:14,fontWeight:800,color:arc,letterSpacing:".08em"}}>{timer.label}</div>
+          </div>
+          <button className="hov" onClick={onDismiss} style={{background:"#181818",border:"1px solid #2A2A2A",color:"#555",borderRadius:8,width:30,height:30,fontSize:14,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>✕</button>
+        </div>
+        <div style={{display:"flex",gap:16,alignItems:"center"}}>
+          <div style={{position:"relative",width:132,height:132,flexShrink:0}}>
+            <svg width={132} height={132} style={{transform:"rotate(-90deg)"}}>
+              <circle cx={66} cy={66} r={R} fill="none" stroke="#1C1C1C" strokeWidth={9}/>
+              <circle cx={66} cy={66} r={R} fill="none" stroke={arc} strokeWidth={9} strokeDasharray={`${C*pct} ${C}`} strokeLinecap="round" style={{transition:"stroke-dasharray 0.95s linear,stroke .3s"}}/>
+            </svg>
+            <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+              <div style={{fontSize:done?24:38,fontWeight:900,color:done?"#58A45C":low?"#E87B6E":"#EEE",lineHeight:1,letterSpacing:".02em",animation:low&&!done?"countPulse .7s infinite":"none",transition:"color .25s"}}>
+                {done?"GO!":fmtTime(timer.remaining)}
+              </div>
+              {!done&&<div style={{fontSize:9,color:"#3A3A3A",marginTop:2,fontWeight:700}}>/ {fmtTime(timer.total)}</div>}
+            </div>
+          </div>
+          <div style={{flex:1,display:"flex",flexDirection:"column",gap:8}}>
+            {timer.cardiac&&(
+              <div style={{background:"rgba(192,57,43,.07)",border:"1px solid rgba(192,57,43,.2)",borderRadius:8,padding:"6px 10px"}}>
+                <div style={{fontSize:8,color:"#E87B6E",fontWeight:700,letterSpacing:".12em",marginBottom:2}}>❤️  CARDIAC</div>
+                <div style={{fontSize:9.5,color:"#C07060",fontFamily:"Barlow,sans-serif",lineHeight:1.4}}>{timer.cardiac}</div>
+              </div>
+            )}
+            <div style={{display:"flex",gap:5}}>
+              {[-30,-15,+15,+30].map(d=>(
+                <button key={d} className="hov" onClick={()=>onAdjust(d)} style={{flex:1,height:32,borderRadius:7,cursor:"pointer",background:"#181818",border:"1px solid #252525",color:d<0?"#E87B6E":"#7EB8D4",fontSize:11,fontWeight:800,letterSpacing:".04em",display:"flex",alignItems:"center",justifyContent:"center"}}>{d>0?"+":""}{d}s</button>
+              ))}
+            </div>
+            <div style={{display:"flex",gap:6}}>
+              <button className="hov" onClick={onPause} style={{flex:1,height:38,borderRadius:9,cursor:"pointer",background:timer.active?"#181818":"#182818",border:`1px solid ${timer.active?"#2A2A2A":"#3A5A3A"}`,color:timer.active?"#777":"#58A45C",fontSize:12,fontWeight:800,letterSpacing:".1em",display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
+                {timer.active?"⏸  PAUSE":"▶  RESUME"}
+              </button>
+              <button className="hov" onClick={onDismiss} style={{flex:1,height:38,borderRadius:9,cursor:"pointer",background:done?"#182818":"#181818",border:`1px solid ${done?"#4A8A4A":"#2A2A2A"}`,color:done?"#58A45C":"#666",fontSize:12,fontWeight:800,letterSpacing:".1em",display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
+                {done?"✓  NEXT SET":"⏭  SKIP"}
+              </button>
+            </div>
+            {!done&&(
+              <div style={{display:"flex",gap:5,alignItems:"center"}}>
+                <span style={{fontSize:9,color:"#3A3A3A",fontWeight:700,letterSpacing:".1em"}}>ADD:</span>
+                {[30,60].map(s=>(
+                  <button key={s} className="hov" onClick={()=>onAdd(s)} style={{height:26,padding:"0 10px",borderRadius:6,cursor:"pointer",background:"#141414",border:"1px solid #222",color:"#888",fontSize:10,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>+{s}s</button>
+                ))}
+                <span style={{fontSize:9,color:"#2A2A2A",fontWeight:600}}>if HR still high</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Workout View ─────────────────────────────────────────────────────────────
+function WorkoutView({program,activeDay,setActiveDay,currentDay,progress,logSet,getLog,isDone,toggleDone,showToast,startTimer}) {
+  return (
+    <div style={{maxWidth:680,margin:"0 auto",padding:"14px 14px 320px"}}>
+      <div style={{display:"flex",gap:7,marginBottom:18,overflowX:"auto",paddingBottom:3}}>
+        {program.map((d,i)=>(
+          <button key={d.id} className="hov" onClick={()=>setActiveDay(i)} style={{flex:"0 0 auto",background:activeDay===i?d.color:"#131313",border:`1px solid ${activeDay===i?d.color:"#222"}`,borderRadius:10,padding:"9px 13px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,minWidth:68}}>
+            <span style={{fontSize:17,fontWeight:900,color:activeDay===i?"#000":"#555",lineHeight:1}}>{d.day}</span>
+            <span style={{fontSize:9,fontWeight:800,color:activeDay===i?"#000":d.color,letterSpacing:".1em"}}>{d.label}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{background:"#131313",border:"1px solid #222",borderLeft:`4px solid ${currentDay.color}`,borderRadius:12,padding:"14px 16px",marginBottom:14,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div>
+          <div style={{fontSize:21,fontWeight:900,color:currentDay.color,letterSpacing:".1em"}}>DAY {currentDay.day} — {currentDay.label}</div>
+          <div style={{fontSize:12,color:"#777",fontWeight:500,marginTop:1}}>{currentDay.sub}</div>
+        </div>
+        <ProgressRing progress={progress} color={currentDay.color}/>
+      </div>
+      <div style={{background:"rgba(192,57,43,.07)",border:"1px solid rgba(192,57,43,.25)",borderRadius:8,padding:"7px 11px",marginBottom:14,display:"flex",alignItems:"center",gap:7}}>
+        <span style={{fontSize:14}}>❤️</span>
+        <span style={{fontSize:9.5,color:"#E87B6E",fontWeight:600,letterSpacing:".04em",lineHeight:1.4}}>HR MAX 130 BPM · NO VALSALVA · RPE ≤ 7 · STOP: chest pressure / dizziness / jaw or arm pain</span>
+      </div>
+      <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap"}}>
+        {[{label:"A SERIES",times:"2:00 / 2:30 leg",color:"#C9A84C"},{label:"B SERIES",times:"1:30",color:"#7EB8D4"},{label:"C SERIES",times:"1:00",color:"#A8D4A0"}].map(r=>(
+          <div key={r.label} style={{display:"flex",alignItems:"center",gap:5,background:"#131313",border:"1px solid #1E1E1E",borderRadius:6,padding:"4px 8px"}}>
+            <div style={{width:5,height:5,borderRadius:"50%",background:r.color}}/>
+            <span style={{fontSize:9,color:"#555",fontWeight:700,letterSpacing:".08em"}}>{r.label}</span>
+            <span style={{fontSize:9,color:r.color,fontWeight:800}}>{r.times}</span>
+          </div>
+        ))}
+        <div style={{display:"flex",alignItems:"center",background:"#131313",border:"1px solid #1E1E1E",borderRadius:6,padding:"4px 8px"}}>
+          <span style={{fontSize:9,color:"#3A3A3A",fontWeight:700,letterSpacing:".06em"}}>⏱ AUTO-STARTS ON COMPLETE</span>
+        </div>
+      </div>
+      {currentDay.series.map((series,si)=>(
+        <SeriesBlock key={series.id} series={series} dayLabel={currentDay.label} logSet={logSet} getLog={getLog} isDone={isDone} toggleDone={toggleDone} showToast={showToast} startTimer={startTimer} animDelay={si*70}/>
+      ))}
+    </div>
+  );
+}
+
+function ProgressRing({progress,color}) {
+  const r=22,C=2*Math.PI*r;
+  return (
+    <div style={{position:"relative",width:54,height:54,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <svg width={54} height={54} style={{position:"absolute",transform:"rotate(-90deg)"}}>
+        <circle cx={27} cy={27} r={r} fill="none" stroke="#1E1E1E" strokeWidth={3}/>
+        <circle cx={27} cy={27} r={r} fill="none" stroke={color} strokeWidth={3} strokeDasharray={C} strokeDashoffset={C-(C*progress/100)} strokeLinecap="round" style={{transition:"stroke-dashoffset .4s ease"}}/>
+      </svg>
+      <span style={{fontSize:12,fontWeight:800,color,zIndex:1}}>{progress}%</span>
+    </div>
+  );
+}
+
+function SeriesBlock({series,dayLabel,logSet,getLog,isDone,toggleDone,showToast,startTimer,animDelay}) {
+  const [open,setOpen]=useState(true);
+  const sc=series.name.startsWith("A")?"#C9A84C":series.name.startsWith("B")?"#7EB8D4":series.name.startsWith("C")?"#A8D4A0":"#888";
+  const rest=getRestInfo(series.name,dayLabel);
+  return (
+    <div className="fb" style={{background:"#0F0F0F",border:"1px solid #1E1E1E",borderRadius:12,marginBottom:12,overflow:"hidden",animationDelay:`${animDelay}ms`,opacity:0,animationFillMode:"forwards"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"9px 13px",background:"#151515",borderBottom:open?"1px solid #1E1E1E":"none"}}>
+        <div onClick={()=>setOpen(o=>!o)} style={{display:"flex",alignItems:"center",gap:9,flex:1,cursor:"pointer"}}>
+          <div style={{width:3,height:16,background:sc,borderRadius:2}}/>
+          <span style={{fontSize:11,fontWeight:800,color:sc,letterSpacing:".15em"}}>{series.name}</span>
+          {series.type==="superset"&&<span style={{fontSize:8,fontWeight:700,color:"#000",background:sc,borderRadius:3,padding:"2px 5px",letterSpacing:".08em"}}>SUPERSET</span>}
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:7}}>
+          {rest.secs>0&&(
+            <button className="hov" onClick={()=>startTimer(rest.secs,rest.label,rest.cardiac,sc)} style={{display:"flex",alignItems:"center",gap:5,background:"#1A1A1A",border:`1px solid ${sc}33`,borderRadius:7,padding:"4px 9px",color:sc,fontSize:10,fontWeight:800,letterSpacing:".07em",cursor:"pointer"}}>
+              <span style={{fontSize:12}}>⏱</span>{rest.label}
+            </button>
+          )}
+          <span onClick={()=>setOpen(o=>!o)} style={{color:"#333",fontSize:13,cursor:"pointer",lineHeight:1}}>{open?"▲":"▼"}</span>
+        </div>
+      </div>
+      {open&&series.exercises.map((ex,ei)=>(
+        <ExBlock key={ex.id} ex={ex} isLast={ei===series.exercises.length-1} sc={sc} rest={rest} logSet={logSet} getLog={getLog} isDone={isDone} toggleDone={toggleDone} showToast={showToast} startTimer={startTimer}/>
+      ))}
+    </div>
+  );
+}
+
+function ExBlock({ex,isLast,sc,rest,logSet,getLog,isDone,toggleDone,showToast,startTimer}) {
+  return (
+    <div style={{borderBottom:isLast?"none":"1px solid #181818"}}>
+      <div style={{padding:"9px 13px 5px"}}>
+        <div style={{fontSize:14,fontWeight:700,color:"#E8E8E8",letterSpacing:".04em",marginBottom:4}}>{ex.name}</div>
+        <div style={{display:"flex",gap:7,flexWrap:"wrap",alignItems:"center"}}>
+          <Pill label="TEMPO" val={ex.tempo} color="#C9A84C"/>
+          <Pill label="SETS" val={ex.sets} color={sc}/>
+          <Pill label="REST" val={rest.secs>0?rest.label:"—"} color="#666"/>
+        </div>
+        <div style={{marginTop:4,fontSize:10.5,color:"#5A5A5A",fontFamily:"Barlow,sans-serif",fontStyle:"italic"}}>★ {ex.cue}</div>
+      </div>
+      <div style={{padding:"0 13px 9px"}}>
+        <div style={{display:"grid",gridTemplateColumns:"26px 50px 1fr 1fr 33px 33px",gap:5,alignItems:"center",padding:"3px 0",borderBottom:"1px solid #1A1A1A",marginBottom:3}}>
+          {["#","TARGET","WEIGHT (lb)","REPS DONE","⏱","✓"].map(h=>(
+            <span key={h} style={{fontSize:8,color:"#3A3A3A",fontWeight:700,letterSpacing:".08em",textAlign:h==="WEIGHT (lb)"||h==="REPS DONE"?"center":"left"}}>{h}</span>
+          ))}
+        </div>
+        {Array.from({length:ex.sets}).map((_,si)=>(
+          <SetRow key={si} setNum={si+1} target={ex.repsScheme[si]||ex.repsScheme[ex.repsScheme.length-1]} exId={ex.id} setIdx={si} sc={sc} rest={rest} logSet={logSet} getLog={getLog} isDone={isDone} toggleDone={toggleDone} showToast={showToast} startTimer={startTimer}/>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SetRow({setNum,target,exId,setIdx,sc,rest,logSet,getLog,isDone,toggleDone,showToast,startTimer}) {
+  const existing=getLog(exId,setIdx);
+  const [weight,setWeight]=useState(existing?.weight||"");
+  const [reps,setReps]=useState(existing?.reps||"");
+  const done=isDone(exId,setIdx);
+  const complete=()=>{
+    const noInput=!weight&&!reps;
+    const needsInput=!["—","35–40 min","40m"].includes(target);
+    if(noInput&&needsInput){showToast("Enter weight or reps first","err");return;}
+    logSet(exId,setIdx,weight,reps);
+    toggleDone(exId,setIdx);
+    if(!done){showToast(`Set ${setNum} logged ✓`);if(rest.secs>0)startTimer(rest.secs,rest.label,rest.cardiac,sc);}
+  };
+  return (
+    <div className="row-hov" style={{display:"grid",gridTemplateColumns:"26px 50px 1fr 1fr 33px 33px",gap:5,alignItems:"center",padding:"4px 0",opacity:done?.4:1,transition:"opacity .2s"}}>
+      <div style={{width:20,height:20,borderRadius:5,background:done?sc:"#1A1A1A",border:`1px solid ${done?sc:"#252525"}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:800,color:done?"#000":"#444",transition:"all .2s"}}>{setNum}</div>
+      <div style={{fontSize:12,fontWeight:800,color:"#C9A84C",letterSpacing:".04em"}}>{target}</div>
+      <input type="number" placeholder="lbs" value={weight} onChange={e=>setWeight(e.target.value)} min={0} step={2.5} disabled={done} style={{opacity:done?.25:1}}/>
+      <input type="number" placeholder="reps" value={reps} onChange={e=>setReps(e.target.value)} min={0} disabled={done} style={{opacity:done?.25:1}}/>
+      <button className="hov" onClick={()=>rest.secs>0&&startTimer(rest.secs,rest.label,rest.cardiac,sc)} style={{width:29,height:28,borderRadius:6,background:"#141414",border:"1px solid #222",color:rest.secs>0?sc:"#2A2A2A",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",opacity:rest.secs>0?1:.3}}>⏱</button>
+      <button className="hov" onClick={complete} style={{width:29,height:28,borderRadius:6,background:done?sc:"#141414",border:`1px solid ${done?sc:"#222"}`,color:done?"#000":"#444",fontSize:done?11:14,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .2s"}}>{done?"✓":"○"}</button>
+    </div>
+  );
+}
+
+function Pill({label,val,color}) {
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:4,background:"#181818",border:"1px solid #242424",borderRadius:5,padding:"2px 6px"}}>
+      <span style={{fontSize:8,color:"#444",fontWeight:700,letterSpacing:".1em"}}>{label}</span>
+      <span style={{fontSize:10,color,fontWeight:800}}>{val}</span>
+    </div>
+  );
+}
+
+function HistoryView({logs,weekKey}) {
+  const byDay={};
+  Object.entries(logs).filter(([k])=>k.startsWith(weekKey)).forEach(([k,v])=>{
+    const p=k.split("_");const di=parseInt(p[2]),ei=p[3],si=parseInt(p[4]);
+    if(!byDay[di])byDay[di]={};if(!byDay[di][ei])byDay[di][ei]=[];
+    byDay[di][ei].push({si,...v});
+  });
+  const exMap={};
+  PROGRAM.forEach(d=>d.series.forEach(s=>s.exercises.forEach(ex=>{exMap[ex.id]=ex.name;})));
+  return (
+    <div style={{maxWidth:680,margin:"0 auto",padding:"14px 14px 80px"}}>
+      <div style={{marginBottom:18}}>
+        <div style={{fontSize:21,fontWeight:900,color:"#C9A84C",letterSpacing:".1em"}}>THIS WEEK'S LOG</div>
+        <div style={{fontSize:11,color:"#444",fontFamily:"Barlow,sans-serif",marginTop:2}}>Week {weekKey} · Saved to device · Resets each new week</div>
+      </div>
+      {Object.keys(byDay).length===0&&(
+        <div style={{background:"#0F0F0F",border:"1px solid #1E1E1E",borderRadius:12,padding:40,textAlign:"center"}}>
+          <div style={{fontSize:34,marginBottom:10}}>📋</div>
+          <div style={{fontSize:14,color:"#444",fontFamily:"Barlow,sans-serif"}}>Nothing logged yet this week.</div>
+        </div>
+      )}
+      {Object.entries(byDay).map(([di,exes])=>{
+        const day=PROGRAM[parseInt(di)];if(!day)return null;
+        return (
+          <div key={di} style={{background:"#0F0F0F",border:"1px solid #1E1E1E",borderLeft:`4px solid ${day.color}`,borderRadius:12,marginBottom:12,overflow:"hidden"}}>
+            <div style={{background:"#141414",padding:"9px 13px",borderBottom:"1px solid #1A1A1A",display:"flex",alignItems:"center",gap:9}}>
+              <span style={{fontSize:15,fontWeight:900,color:day.color}}>DAY {day.day}</span>
+              <span style={{fontSize:12,fontWeight:700,color:"#666"}}>{day.label} — {day.sub}</span>
+            </div>
+            {Object.entries(exes).map(([eid,sets])=>(
+              <div key={eid} style={{padding:"9px 13px",borderBottom:"1px solid #161616"}}>
+                <div style={{fontSize:12,fontWeight:700,color:"#CCC",marginBottom:6}}>{exMap[eid]||eid}</div>
+                <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                  {sets.sort((a,b)=>a.si-b.si).map((s,i)=>(
+                    <div key={i} style={{background:"#181818",border:"1px solid #222",borderRadius:7,padding:"5px 9px",display:"flex",flexDirection:"column",alignItems:"center",gap:1,minWidth:52}}>
+                      <span style={{fontSize:8,color:"#3A3A3A",fontWeight:700}}>SET {s.si+1}</span>
+                      {s.weight&&<span style={{fontSize:13,fontWeight:800,color:"#C9A84C"}}>{s.weight}<span style={{fontSize:8,color:"#555"}}>lb</span></span>}
+                      {s.reps&&<span style={{fontSize:11,fontWeight:700,color:"#7EB8D4"}}>{s.reps}<span style={{fontSize:8,color:"#555"}}>reps</span></span>}
+                      {!s.weight&&!s.reps&&<span style={{fontSize:10,color:"#3A3A3A"}}>✓</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App/>);
+</script>
+</body>
+</html>
